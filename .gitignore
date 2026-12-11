@@ -1,0 +1,16 @@
+# Ambiente virtual e arquivos gerados pelo Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Gerados pelo PyInstaller
+build/
+dist/
+*.spec
+
+# Notas pessoais (não fazem parte do projeto)
+notas-candidatura-sap-abap.md
+
+# Proteção: cotações reais nunca vão para o repositório
+cotacoes_reais/
