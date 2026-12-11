@@ -1,9 +1,10 @@
 """Exporta o mapa comparativo para Excel.
 
-O arquivo gerado tem três abas:
+O arquivo gerado tem quatro abas:
+- "Painel": onde comprar, ranking, pontos fortes e cuidados (veja painel.py).
+- "Item a item": cada produto, quem vende mais barato e quanto dá para economizar.
 - "Mapa": um produto por linha, um fornecedor ao lado do outro.
   Verde = menor preço, vermelho = não cotou, amarelo = confirmar se é o mesmo item.
-- "Resumo": mais barata, mais cara, entrega mais rápida e os números de cada um.
 - "Alertas": o que vale conferir antes de decidir, e os problemas dos arquivos.
 
 Uso:
@@ -19,12 +20,16 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.comments import Comment
+from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from comparador.analise import Analise, analisar, precos_comparaveis
 from comparador.equivalencia import PENDENTE, Grupo, casar_itens
+from comparador.indicadores import Indicadores, calcular_indicadores
 from comparador.leitura import Cotacao, ler_cotacoes
+from comparador.painel import montar_painel
+from comparador.temas import TEMA_PADRAO, TEMAS, Tema
 
 FORMATO_REAIS = '"R$" #,##0.00'
 
@@ -37,7 +42,6 @@ def _cor(codigo: str) -> PatternFill:
 VERDE = _cor("C6EFCE")
 VERMELHO = _cor("FFC7CE")
 AMARELO = _cor("FFEB9C")
-AZUL = _cor("1F4E78")  # fundo dos títulos
 CINZA = _cor("F2F2F2")  # fundo dos totais
 
 LINHA_FINA = Side(style="thin", color="BFBFBF")
@@ -71,10 +75,10 @@ def _escrever(aba, linha: int, coluna: int, valor, formato=None, fundo=None, neg
     return celula
 
 
-def _titulo(aba, linha: int, coluna: int, texto: str):
-    """Célula de cabeçalho: fundo azul e letra branca."""
-    celula = _escrever(aba, linha, coluna, texto, fundo=AZUL)
-    celula.font = Font(bold=True, color="FFFFFF")
+def _titulo(aba, linha: int, coluna: int, texto: str, tema: Tema):
+    """Célula de cabeçalho, nas cores do tema."""
+    celula = _escrever(aba, linha, coluna, texto, fundo=_cor(tema.escuro))
+    celula.font = Font(bold=True, color=tema.texto_no_escuro)
     celula.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     return celula
 
@@ -90,13 +94,6 @@ def _para_imprimir(aba) -> None:
     aba.page_setup.paperSize = aba.PAPERSIZE_A4
     aba.sheet_properties.pageSetUpPr.fitToPage = True
     aba.page_setup.fitToHeight = 0  # quantas páginas de altura precisar
-
-
-def _nomes(analise: Analise, posicoes: list[int]) -> str:
-    """[0, 2] -> "Alfa e Gama"."""
-    if not posicoes:
-        return "Não dá para comparar"
-    return " e ".join(analise.fornecedores[i].fornecedor for i in posicoes)
 
 
 # ---------------------------------------------------------------------------
@@ -158,18 +155,20 @@ def _linha_do_produto(aba, linha: int, grupo: Grupo, analise: Analise) -> None:
             preco.comment = Comment("\n".join(mensagens), "Comparador", width=260, height=90)
 
 
-def _aba_mapa(aba, cotacoes: list[Cotacao], grupos: list[Grupo], analise: Analise) -> None:
+def _aba_mapa(
+    aba, cotacoes: list[Cotacao], grupos: list[Grupo], analise: Analise, tema: Tema
+) -> None:
     aba.title = "Mapa"
 
     # Cabeçalho em duas linhas: nome do fornecedor em cima, colunas embaixo.
-    _titulo(aba, 1, 1, "Produto")
-    _titulo(aba, 2, 1, "")
+    _titulo(aba, 1, 1, "Produto", tema)
+    _titulo(aba, 2, 1, "", tema)
     aba.merge_cells(start_row=1, start_column=1, end_row=2, end_column=1)
     for posicao, resumo in enumerate(analise.fornecedores):
         inicio = _primeira_coluna(posicao)
         for deslocamento, nome in enumerate(COLUNAS_POR_FORNECEDOR):
-            _titulo(aba, 1, inicio + deslocamento, resumo.fornecedor if not deslocamento else "")
-            _titulo(aba, 2, inicio + deslocamento, nome)
+            _titulo(aba, 1, inicio + deslocamento, resumo.fornecedor if not deslocamento else "", tema)
+            _titulo(aba, 2, inicio + deslocamento, nome, tema)
         aba.merge_cells(
             start_row=1,
             start_column=inicio,
@@ -228,49 +227,48 @@ def _aba_mapa(aba, cotacoes: list[Cotacao], grupos: list[Grupo], analise: Analis
 
 
 # ---------------------------------------------------------------------------
-# 3. Aba "Resumo"
+# 3. Aba "Item a item"
 # ---------------------------------------------------------------------------
 
 
-def _aba_resumo(aba, analise: Analise) -> None:
-    _titulo(aba, 1, 1, "Destaque")
-    _titulo(aba, 1, 2, "Fornecedor")
-    destaques = [
-        ("Mais barata", analise.mais_barata),
-        ("Mais cara", analise.mais_cara),
-        ("Mais completa", analise.mais_completa),
-        ("Entrega mais rápida", analise.entrega_mais_rapida),
+def _aba_itens(aba, analise: Analise, indicadores: Indicadores, tema: Tema) -> None:
+    titulos = [
+        "Produto", "Quem vende mais barato", "Quantidade", "Menor preço unit.",
+        "Maior preço unit.", "Diferença", "Dinheiro em jogo", "O que observar",
     ]
-    for linha, (rotulo, posicoes) in enumerate(destaques, start=2):
-        _escrever(aba, linha, 1, rotulo, negrito=True)
-        _escrever(aba, linha, 2, _nomes(analise, posicoes))
-        aba.merge_cells(start_row=linha, start_column=2, end_row=linha, end_column=5)
-
-    linha = len(destaques) + 2
-    _escrever(
-        aba,
-        linha,
-        1,
-        '"Mais barata" e "mais cara" comparam só os itens que todos cotaram, mais o frete. '
-        "Frete não informado conta como zero.",
-    )
-    aba.merge_cells(start_row=linha, start_column=1, end_row=linha, end_column=5)
-    aba.row_dimensions[linha].height = 32
-
-    linha += 2
-    titulos = ["Fornecedor", "Para comparar", "Itens cotados", "Itens que faltaram", "A confirmar"]
     for coluna, texto in enumerate(titulos, start=1):
-        _titulo(aba, linha, coluna, texto)
-    for resumo in analise.fornecedores:
-        linha += 1
-        comparar = resumo.total_para_comparar if analise.itens_em_comum else "Não dá para comparar"
-        _escrever(aba, linha, 1, resumo.fornecedor, negrito=True)
-        _escrever(aba, linha, 2, comparar, FORMATO_REAIS)
-        _escrever(aba, linha, 3, resumo.cobertura / 100, "0%")
-        _escrever(aba, linha, 4, "\n".join(resumo.faltando) or "Nenhum")
-        _escrever(aba, linha, 5, "\n".join(resumo.pendentes) or "Nenhum")
+        _titulo(aba, 1, coluna, texto, tema)
 
-    _larguras(aba, [40, 20, 15, 35, 35])
+    # Já vem ordenado: onde há mais dinheiro em jogo fica em cima.
+    for linha, produto in enumerate(indicadores.produtos, start=2):
+        quem = " e ".join(analise.fornecedores[i].fornecedor for i in produto.mais_baratos)
+        valores = [
+            (produto.nome, None),
+            (quem, None),
+            (f"{produto.quantidade:g} {produto.unidade}", None),
+            (produto.menor_preco, FORMATO_REAIS),
+            (produto.maior_preco, FORMATO_REAIS),
+            (produto.diferenca, "0%"),
+            (produto.em_jogo, FORMATO_REAIS),
+            ("\n".join(produto.observacoes) or "✔ Tudo certo", None),
+        ]
+        for coluna, (valor, formato) in enumerate(valores, start=1):
+            _escrever(aba, linha, coluna, valor, formato)
+        # Linhas altas: mais fácil de ler.
+        aba.row_dimensions[linha].height = 18 * max(1, len(produto.observacoes)) + 8
+
+    ultima = len(indicadores.produtos) + 1
+    if indicadores.produtos:
+        # Barrinha dentro da célula: dá para ver de longe onde está o dinheiro.
+        barra = DataBarRule(start_type="num", start_value=0, end_type="max", color=tema.destaque)
+        aba.conditional_formatting.add(f"G2:G{ultima}", barra)
+        aba.auto_filter.ref = f"A1:H{ultima}"  # botões para filtrar e ordenar
+
+    explicacao = '"Dinheiro em jogo" é quanto se paga a mais comprando do mais caro.'
+    aba.cell(ultima + 2, 1, explicacao).font = Font(italic=True, color="5F5E5A")
+
+    _larguras(aba, [40, 36, 13, 15, 15, 12, 18, 36])
+    aba.freeze_panes = "B2"
     _para_imprimir(aba)
 
 
@@ -279,9 +277,9 @@ def _aba_resumo(aba, analise: Analise) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _aba_alertas(aba, cotacoes: list[Cotacao], analise: Analise) -> None:
+def _aba_alertas(aba, cotacoes: list[Cotacao], analise: Analise, tema: Tema) -> None:
     for coluna, texto in enumerate(["Fornecedor", "Onde", "Tipo", "O que conferir"], start=1):
-        _titulo(aba, 1, coluna, texto)
+        _titulo(aba, 1, coluna, texto, tema)
 
     linhas = []
     # Alertas da comparação (preço, unidade, quantidade).
@@ -313,7 +311,11 @@ def _aba_alertas(aba, cotacoes: list[Cotacao], analise: Analise) -> None:
 
 
 def exportar_mapa(
-    cotacoes: list[Cotacao], grupos: list[Grupo], analise: Analise, destino: str | Path
+    cotacoes: list[Cotacao],
+    grupos: list[Grupo],
+    analise: Analise,
+    destino: str | Path,
+    tema: str = TEMA_PADRAO,
 ) -> Path:
     """Cria o Excel do mapa de cotação e devolve o caminho do arquivo."""
     destino = Path(destino)
@@ -328,9 +330,12 @@ def exportar_mapa(
         )
 
     planilha = Workbook()
-    _aba_mapa(planilha.active, cotacoes, grupos, analise)
-    _aba_resumo(planilha.create_sheet("Resumo"), analise)
-    _aba_alertas(planilha.create_sheet("Alertas"), cotacoes, analise)
+    cores = TEMAS[tema]
+    indicadores = calcular_indicadores(cotacoes, grupos, analise)
+    montar_painel(planilha.active, grupos, analise, indicadores, cores)
+    _aba_itens(planilha.create_sheet("Item a item"), analise, indicadores, cores)
+    _aba_mapa(planilha.create_sheet("Mapa"), cotacoes, grupos, analise, cores)
+    _aba_alertas(planilha.create_sheet("Alertas"), cotacoes, analise, cores)
 
     try:
         planilha.save(destino)
@@ -348,5 +353,6 @@ if __name__ == "__main__":
     exemplos = Path(__file__).parent.parent / "dados_exemplo"
     lista = ler_cotacoes(sorted(exemplos.glob("cotacao_*.xlsx")))
     grupos = casar_itens(lista)
-    caminho = exportar_mapa(lista, grupos, analisar(lista, grupos), "mapa_de_cotacao.xlsx")
+    analise = analisar(lista, grupos)
+    caminho = exportar_mapa(lista, grupos, analise, "mapa_de_cotacao.xlsx")
     print("Gerado:", caminho.resolve())

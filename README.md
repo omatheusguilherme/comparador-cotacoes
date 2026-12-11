@@ -20,8 +20,9 @@ pytest
 python -m comparador.relatorio
 ```
 
-Cria o arquivo `mapa_de_cotacao.xlsx` a partir das cotações de exemplo, com três abas:
+Cria o arquivo `mapa_de_cotacao.xlsx` a partir das cotações de exemplo, com quatro abas:
 
+- **Painel:** onde vale mais a pena comprar, ranking com nota de 0 a 100, pontos fortes e cuidados de cada fornecedor, se compensa dividir a compra e o que conferir antes de fechar.
+- **Item a item:** quem vende cada produto mais barato e quanto dinheiro está em jogo.
 - **Mapa:** os fornecedores lado a lado. Verde é o menor preço, vermelho é item não cotado e amarelo é equivalência a confirmar.
-- **Resumo:** mais barata, mais cara, mais completa e entrega mais rápida.
 - **Alertas:** preço fora do padrão, unidade ou quantidade diferente e problemas nos arquivos.

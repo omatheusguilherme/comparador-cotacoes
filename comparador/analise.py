@@ -110,7 +110,7 @@ def _unidade(item: Item) -> str:
     return UNIDADES_IGUAIS.get(unidade, unidade)
 
 
-def _referencia(grupo: Grupo) -> tuple[str, float]:
+def referencia(grupo: Grupo) -> tuple[str, float]:
     """A unidade e a quantidade "pedidas" de um produto.
 
     As cotações não trazem o pedido original, então vale o que a maioria dos
@@ -121,7 +121,7 @@ def _referencia(grupo: Grupo) -> tuple[str, float]:
 
 
 def _alertas_de_unidade_e_quantidade(grupo: Grupo) -> list[Alerta]:
-    unidade, quantidade = _referencia(grupo)
+    unidade, quantidade = referencia(grupo)
     alertas = []
     for posicao, item in grupo.itens.items():
         if _unidade(item) != unidade:
@@ -138,7 +138,7 @@ def _alertas_de_unidade_e_quantidade(grupo: Grupo) -> list[Alerta]:
     return alertas
 
 
-def _reais(valor: float) -> str:
+def reais(valor: float) -> str:
     """1234.5 -> "R$ 1.234,50"."""
     texto = f"{valor:,.2f}"  # formato americano: 1,234.50
     return "R$ " + texto.replace(",", "_").replace(".", ",").replace("_", ".")
@@ -154,7 +154,7 @@ def precos_comparaveis(grupo: Grupo) -> dict[int, float]:
 
     Só dá para comparar preços da mesma unidade (caixa x unidade não vale).
     """
-    unidade, _ = _referencia(grupo)
+    unidade, _ = referencia(grupo)
     return {
         posicao: item.preco_unitario
         for posicao, item in grupo.itens.items()
@@ -182,8 +182,8 @@ def _alertas_de_preco(grupo: Grupo) -> list[Alerta]:
         if vezes < LIMITE_PRECO:
             return []
         mensagem = (
-            f"{_reais(precos[maior])} é {_vezes(vezes)} vezes o outro preço "
-            f"({_reais(precos[menor])}). Confira os dois."
+            f"{reais(precos[maior])} é {_vezes(vezes)} vezes o outro preço "
+            f"({reais(precos[menor])}). Confira os dois."
         )
         return [Alerta(PRECO, maior, grupo.descricao, mensagem, pendente)]
 
@@ -196,7 +196,7 @@ def _alertas_de_preco(grupo: Grupo) -> list[Alerta]:
             comparacao = f"{_vezes(normal / preco)} vezes abaixo"
         else:
             continue
-        mensagem = f"{_reais(preco)} está {comparacao} do preço normal ({_reais(normal)})."
+        mensagem = f"{reais(preco)} está {comparacao} do preço normal ({reais(normal)})."
         alertas.append(Alerta(PRECO, posicao, grupo.descricao, mensagem, pendente))
     return alertas
 

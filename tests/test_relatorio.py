@@ -9,6 +9,7 @@ from comparador.analise import analisar
 from comparador.equivalencia import CASADO, Grupo, casar_itens
 from comparador.leitura import Cotacao, Item, ler_cotacoes
 from comparador.relatorio import AMARELO, VERDE, VERMELHO, ErroDeExportacao, exportar_mapa
+from comparador.temas import TEMAS
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 
@@ -41,8 +42,37 @@ def cor(celula) -> str:
     return celula.fill.start_color.rgb
 
 
-def test_tem_as_tres_abas(planilha):
-    assert planilha.sheetnames == ["Mapa", "Resumo", "Alertas"]
+def test_tem_as_quatro_abas(planilha):
+    assert planilha.sheetnames == ["Painel", "Item a item", "Mapa", "Alertas"]
+
+
+def textos(aba) -> str:
+    """Tudo o que está escrito na aba, num texto só."""
+    return "\n".join(str(c.value) for linha in aba.iter_rows() for c in linha if c.value)
+
+
+def test_painel_responde_onde_comprar(planilha):
+    painel = textos(planilha["Painel"])
+    assert "MELHOR CUSTO-BENEFÍCIO" in painel
+    assert "Alfa Materiais de Construção" in painel
+    for parte in ["RANKING", "PONTOS FORTES E CUIDADOS", "VALE A PENA DIVIDIR A COMPRA?",
+                  "ANTES DE FECHAR, CONFIRA", "COMO A NOTA É CALCULADA", "R$ 580,50"]:
+        assert parte in painel
+
+
+def test_aba_item_a_item(planilha):
+    aba = planilha["Item a item"]
+    assert aba.max_row >= 11  # cabeçalho + 10 produtos
+    assert aba["A2"].value.startswith("Arame")  # onde há mais dinheiro em jogo
+
+
+@pytest.mark.parametrize("tema", TEMAS)
+def test_cada_tema_pinta_o_cabecalho(cotacoes, tmp_path, tema):
+    grupos = casar_itens(cotacoes)
+    caminho = exportar_mapa(
+        cotacoes, grupos, analisar(cotacoes, grupos), tmp_path / "mapa.xlsx", tema
+    )
+    assert cor(load_workbook(caminho)["Mapa"]["A1"]).endswith(TEMAS[tema].escuro)
 
 
 def test_menor_preco_em_verde(planilha):
@@ -80,14 +110,6 @@ def test_totais_no_rodape(planilha):
     linha = linha_de(aba, "Total cotado")
     totais = [aba[f"{coluna}{linha}"].value for coluna in "BFJ"]
     assert totais == pytest.approx([14197.00, 11504.50, 16775.00])
-
-
-def test_resumo(planilha):
-    aba = planilha["Resumo"]
-    assert aba[f"B{linha_de(aba, 'Mais barata')}"].value.startswith("Beta")
-    assert aba[f"B{linha_de(aba, 'Mais cara')}"].value.startswith("Gama")
-    assert aba[f"B{linha_de(aba, 'Mais completa')}"].value.startswith("Alfa")
-    assert aba[f"B{linha_de(aba, 'Entrega mais rápida')}"].value.startswith("Gama")
 
 
 def test_aba_de_alertas(planilha):
