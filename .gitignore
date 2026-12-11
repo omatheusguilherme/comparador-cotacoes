@@ -14,3 +14,6 @@ notas-candidatura-sap-abap.md
 
 # Proteção: cotações reais nunca vão para o repositório
 cotacoes_reais/
+
+# Mapas exportados pelo programa
+mapa_de_cotacao*.xlsx

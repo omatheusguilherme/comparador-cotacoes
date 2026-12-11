@@ -96,6 +96,7 @@ class Analise:
     mais_barata: list[int]
     mais_cara: list[int]
     entrega_mais_rapida: list[int]
+    mais_completa: list[int]  # quem cotou mais itens
     alertas: list[Alerta]
 
 
@@ -148,6 +149,19 @@ def _vezes(valor: float) -> str:
     return f"{valor:.1f}".replace(".", ",")
 
 
+def precos_comparaveis(grupo: Grupo) -> dict[int, float]:
+    """Preço unitário de quem cotou na unidade esperada.
+
+    Só dá para comparar preços da mesma unidade (caixa x unidade não vale).
+    """
+    unidade, _ = _referencia(grupo)
+    return {
+        posicao: item.preco_unitario
+        for posicao, item in grupo.itens.items()
+        if _unidade(item) == unidade
+    }
+
+
 def _alertas_de_preco(grupo: Grupo) -> list[Alerta]:
     """Procura preços muito diferentes dos outros.
 
@@ -155,13 +169,7 @@ def _alertas_de_preco(grupo: Grupo) -> list[Alerta]:
     puxa a média para cima e acaba se escondendo:
         19,80  18,50  198,00  ->  média 78,77  |  mediana 19,80
     """
-    unidade, _ = _referencia(grupo)
-    # Só dá para comparar preços da mesma unidade (caixa x unidade não vale).
-    precos = {
-        posicao: item.preco_unitario
-        for posicao, item in grupo.itens.items()
-        if _unidade(item) == unidade
-    }
+    precos = precos_comparaveis(grupo)
     if len(precos) < 2:
         return []
 
@@ -234,9 +242,16 @@ def analisar(cotacoes: list[Cotacao], grupos: list[Grupo]) -> Analise:
     }
     entrega_mais_rapida = [i for i, prazo in prazos.items() if prazo == min(prazos.values())]
 
+    maior_cobertura = max((resumo.cobertura for resumo in resumos), default=0)
+    mais_completa = [
+        i for i, resumo in enumerate(resumos) if grupos and resumo.cobertura == maior_cobertura
+    ]
+
     alertas = []
     for grupo in grupos:
         alertas += _alertas_de_unidade_e_quantidade(grupo)
         alertas += _alertas_de_preco(grupo)
 
-    return Analise(resumos, em_comum, mais_barata, mais_cara, entrega_mais_rapida, alertas)
+    return Analise(
+        resumos, em_comum, mais_barata, mais_cara, entrega_mais_rapida, mais_completa, alertas
+    )
