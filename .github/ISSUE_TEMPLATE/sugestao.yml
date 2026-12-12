@@ -1,0 +1,16 @@
+name: Tenho uma sugestão
+description: Uma ideia para melhorar o programa.
+labels: [melhoria]
+body:
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Qual é a ideia?
+      description: Conte o que você faz hoje e o que facilitaria.
+    validations:
+      required: true
+  - type: textarea
+    id: exemplo
+    attributes:
+      label: Um exemplo
+      description: Como seria usar isso na prática?
