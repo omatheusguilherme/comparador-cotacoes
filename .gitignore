@@ -9,9 +9,6 @@ build/
 dist/
 *.spec
 
-# Notas pessoais (não fazem parte do projeto)
-notas-candidatura-sap-abap.md
-
 # Proteção: cotações reais nunca vão para o repositório
 cotacoes_reais/
 
