@@ -32,8 +32,8 @@ from itertools import combinations
 
 from rapidfuzz import fuzz
 
-from comparador.leitura import Cotacao, Item
-from comparador.normalizacao import normalizar_descricao
+from comparador.motor.leitura import Cotacao, Item
+from comparador.motor.normalizacao import normalizar_descricao
 
 # Notas de corte (de 0 a 100). Ajustadas com as cotações de exemplo.
 NOTA_AUTOMATICA = 90  # daqui para cima, casa sem perguntar

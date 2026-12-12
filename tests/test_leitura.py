@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
-from comparador.leitura import AVISO, ERRO, ErroDeLeitura, ler_cotacao, ler_cotacoes
+from comparador.motor.leitura import AVISO, ERRO, ErroDeLeitura, ler_cotacao, ler_cotacoes
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 CABECALHO = "descricao;unidade;quantidade;preco_unitario\n"

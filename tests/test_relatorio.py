@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from comparador.analise import analisar
-from comparador.equivalencia import CASADO, Grupo, casar_itens
-from comparador.leitura import Cotacao, Item, ler_cotacoes
-from comparador.relatorio import AMARELO, VERDE, VERMELHO, ErroDeExportacao, exportar_mapa
-from comparador.temas import TEMAS
+from comparador.motor.analise import analisar
+from comparador.motor.equivalencia import CASADO, Grupo, casar_itens
+from comparador.motor.leitura import Cotacao, Item, ler_cotacoes
+from comparador.saida.relatorio import AMARELO, VERDE, VERMELHO, ErroDeExportacao, exportar_mapa
+from comparador.saida.temas import TEMAS
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 
@@ -42,8 +42,8 @@ def cor(celula) -> str:
     return celula.fill.start_color.rgb
 
 
-def test_tem_as_quatro_abas(planilha):
-    assert planilha.sheetnames == ["Painel", "Item a item", "Mapa", "Alertas"]
+def test_tem_as_cinco_abas(planilha):
+    assert planilha.sheetnames == ["Painel", "Item a item", "Fornecedor x fornecedor", "Mapa", "Alertas"]
 
 
 def textos(aba) -> str:

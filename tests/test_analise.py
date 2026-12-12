@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from comparador.analise import PRECO, QUANTIDADE, UNIDADE, analisar
-from comparador.equivalencia import CASADO, PENDENTE, SEM_PAR, Grupo, casar_itens
-from comparador.leitura import Cotacao, Item, ler_cotacoes
+from comparador.motor.analise import PRECO, QUANTIDADE, UNIDADE, analisar
+from comparador.motor.equivalencia import CASADO, PENDENTE, SEM_PAR, Grupo, casar_itens
+from comparador.motor.leitura import Cotacao, Item, ler_cotacoes
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 

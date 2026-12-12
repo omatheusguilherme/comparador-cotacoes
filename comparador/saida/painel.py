@@ -17,10 +17,16 @@ from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.hyperlink import Hyperlink
 
-from comparador.analise import Analise, reais
-from comparador.equivalencia import PENDENTE, Grupo
-from comparador.indicadores import PESOS, Indicadores, nome_curto
-from comparador.temas import Tema
+from comparador.motor.analise import Analise, reais
+from comparador.motor.equivalencia import PENDENTE, Grupo
+from comparador.motor.indicadores import (
+    PESOS,
+    Indicadores,
+    destaques,
+    nome_curto,
+    o_que_conferir,
+)
+from comparador.saida.temas import Tema
 
 PRIMEIRA = 2  # coluna B (a coluna A é só uma margem)
 LARGURA = 12  # quantas colunas o conteúdo ocupa
@@ -149,40 +155,7 @@ def _sugestao(aba, linha, analise: Analise, indicadores: Indicadores, tema) -> i
 
 def _cartoes(aba, linha, analise: Analise, indicadores: Indicadores, tema) -> int:
     """Quatro respostas rápidas."""
-    fornecedores = analise.fornecedores
-
-    def quem(posicoes):
-        return " e ".join(nome_curto(fornecedores[i].fornecedor) for i in posicoes) or "—"
-
-    barata = analise.mais_barata
-    rapida = analise.entrega_mais_rapida
-    completa = analise.mais_completa
-    economia = indicadores.plano.economia
-    total_de_itens = len(indicadores.produtos)
-
-    cartoes = [
-        (
-            "MENOR PREÇO",
-            quem(barata),
-            reais(fornecedores[barata[0]].total_para_comparar) if barata else "",
-        ),
-        (
-            "ENTREGA MAIS RÁPIDA",
-            quem(rapida),
-            f"{fornecedores[rapida[0]].prazo_entrega_dias} dias" if rapida else "",
-        ),
-        (
-            "MAIS COMPLETA",
-            quem(completa),
-            f"{total_de_itens - len(fornecedores[completa[0]].faltando)} de "
-            f"{total_de_itens} produtos" if completa else "",
-        ),
-        (
-            "DIVIDINDO A COMPRA",
-            reais(economia) if economia > 0 else "—",
-            "de economia" if economia > 0 else "veja abaixo",
-        ),
-    ]
+    cartoes = destaques(analise, indicadores)
 
     aba.row_dimensions[linha].height = 12
     linha += 1
@@ -270,7 +243,7 @@ def _divisao(aba, linha, analise: Analise, indicadores: Indicadores, tema) -> in
         return " + ".join(nome_curto(analise.fornecedores[i].fornecedor) for i in compra.produtos)
 
     if plano.melhor is None:
-        return _texto_corrido(aba, linha, "Não há produtos para comparar.", tema)
+        return _texto_corrido(aba, linha, "Não dá para montar a compra: confira os pedidos mínimos dos fornecedores.", tema)
 
     if plano.um_so and plano.economia <= 0:
         return _texto_corrido(
@@ -314,14 +287,7 @@ def _divisao(aba, linha, analise: Analise, indicadores: Indicadores, tema) -> in
 
 def _conferir(aba, linha, grupos: list[Grupo], analise: Analise, tema) -> int:
     linha = _secao(aba, linha, "ANTES DE FECHAR, CONFIRA", tema)
-    avisos = [
-        f"!  {nome_curto(analise.fornecedores[a.cotacao].fornecedor)} — {a.produto}: {a.mensagem}"
-        for a in analise.alertas
-    ]
-    for grupo in grupos:
-        if grupo.situacao == PENDENTE:
-            escritas = "  /  ".join(dict.fromkeys(item.descricao for item in grupo.itens.values()))
-            avisos.append(f"?  É o mesmo produto?  {escritas}")
+    avisos = o_que_conferir(grupos, analise)
     for aviso in avisos:
         linha = _texto_corrido(aba, linha, aviso, tema, AMARELO, tamanho=10)
     if not avisos:

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from comparador.equivalencia import (
+from comparador.motor.equivalencia import (
     CASADO,
     PENDENTE,
     SEM_PAR,
@@ -13,7 +13,7 @@ from comparador.equivalencia import (
     medidas_compativeis,
     texto_para_comparar,
 )
-from comparador.leitura import Cotacao, Item, ler_cotacoes
+from comparador.motor.leitura import Cotacao, Item, ler_cotacoes
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 

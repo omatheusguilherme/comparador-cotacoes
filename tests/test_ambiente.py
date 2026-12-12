@@ -15,5 +15,5 @@ def test_tres_cotacoes_de_exemplo_existem():
 def test_cotacoes_tem_as_colunas_esperadas():
     for arquivo in PASTA_EXEMPLOS.glob("cotacao_*.xlsx"):
         itens = pd.read_excel(arquivo, sheet_name="itens")
-        assert list(itens.columns) == ["descricao", "unidade", "quantidade", "preco_unitario"]
+        assert list(itens.columns) == ["descricao", "unidade", "quantidade", "preco_unitario", "marca"]
         assert len(itens) > 0

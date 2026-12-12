@@ -7,6 +7,12 @@ Formatos aceitos:
 - CSV: um arquivo com os itens (ex.: alfa.csv) e, na mesma pasta,
   outro com as condições (ex.: alfa_condicoes.csv), já que CSV não tem abas.
 
+Campos opcionais (se faltarem, o programa funciona igual):
+- na aba "itens", a coluna "marca";
+- na aba "condicoes": validade_proposta (data), tipo_frete (CIF ou FOB),
+  impostos_percentual (impostos que NÃO estão no preço), desconto_percentual,
+  pedido_minimo e garantia_meses.
+
 Uso:
     cotacao = ler_cotacao("dados_exemplo/cotacao_alfa.xlsx")
     cotacao.itens      # linhas que passaram na validação
@@ -18,6 +24,7 @@ import io
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -43,7 +50,14 @@ class Item:
     descricao: str
     unidade: str
     quantidade: float
-    preco_unitario: float
+    preco_unitario: float  # como está escrito no arquivo
+    marca: str = ""
+    fator: float = 1.0  # ajuste do desconto e dos impostos
+
+    @property
+    def preco_final(self) -> float:
+        """O que se paga de verdade por unidade: é o preço usado nas comparações."""
+        return self.preco_unitario * self.fator
 
 
 @dataclass
@@ -65,6 +79,12 @@ class Cotacao:
     prazo_entrega_dias: int | None = None  # None = não informado
     frete: float | None = None  # None = não informado (diferente de zero!)
     condicao_pagamento: str = ""
+    validade: date | None = None  # até quando o preço vale
+    tipo_frete: str = ""  # "CIF" (fornecedor paga), "FOB" (comprador paga) ou ""
+    impostos_percentual: float = 0  # impostos por fora, a somar no preço
+    desconto_percentual: float = 0
+    pedido_minimo: float | None = None
+    garantia_meses: int | None = None
     itens: list[Item] = field(default_factory=list)
     problemas: list[Problema] = field(default_factory=list)
 
@@ -178,6 +198,7 @@ def _posicoes_das_colunas(cabecalho: list, esperadas: list, arquivo: str) -> dic
 def _validar_itens(linhas: list, cotacao: Cotacao) -> None:
     cabecalho = linhas[0] if linhas else []
     posicoes = _posicoes_das_colunas(cabecalho, COLUNAS_ITENS, cotacao.arquivo.name)
+    nomes = [_texto(nome).lower() for nome in cabecalho]
 
     def anotar(nivel, linha, mensagem):
         cotacao.problemas.append(Problema(nivel, "itens", linha, mensagem))
@@ -232,7 +253,10 @@ def _validar_itens(linhas: list, cotacao: Cotacao) -> None:
         if not unidade:
             anotar(AVISO, numero_linha, "A unidade está vazia.")
 
-        item = Item(numero_linha, descricao, unidade, **numeros)
+        marca = ""
+        if "marca" in nomes and nomes.index("marca") < len(celulas):
+            marca = _texto(celulas[nomes.index("marca")])
+        item = Item(numero_linha, descricao, unidade, **numeros, marca=marca)
 
         # Duplicada = mesma descrição e unidade (sem ligar para maiúsculas).
         chave = (descricao.casefold(), unidade)
@@ -307,10 +331,19 @@ def _validar_condicoes(linhas: list | None, cotacao: Cotacao) -> None:
     else:
         cotacao.prazo_entrega_dias = int(numero)
 
+    linha, valor = valor_de("tipo_frete")
+    tipo = _texto(valor).upper()
+    if tipo in ("CIF", "FOB"):
+        cotacao.tipo_frete = tipo
+    elif tipo:
+        anotar(ERRO, linha, f"O tipo de frete deve ser CIF ou FOB, e veio \"{_texto(valor)}\".")
+
     # Frete: zero é válido (frete incluso).
     linha, valor = valor_de("frete")
     numero, motivo = _numero(valor)
-    if motivo:
+    if cotacao.tipo_frete == "CIF" and _texto(valor) == "":
+        cotacao.frete = 0  # CIF: o frete já está no preço
+    elif motivo:
         nivel = AVISO if _texto(valor) == "" else ERRO
         anotar(nivel, linha, f"O frete {motivo}.")
     elif numero < 0:
@@ -322,6 +355,56 @@ def _validar_condicoes(linhas: list | None, cotacao: Cotacao) -> None:
     cotacao.condicao_pagamento = _texto(valor)
     if not cotacao.condicao_pagamento:
         anotar(AVISO, linha, "Condição de pagamento não informada.")
+
+    _ler_opcionais(valor_de, anotar, cotacao)
+
+
+def _data(valor) -> date | None:
+    """Aceita data do Excel, "31/12/2026" ou "2026-12-31"."""
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    for formato in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(_texto(valor), formato).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _ler_opcionais(valor_de, anotar, cotacao: Cotacao) -> None:
+    """Campos que podem faltar sem problema. Só reclama se vierem errados."""
+    linha, valor = valor_de("validade_proposta")
+    if _texto(valor):
+        cotacao.validade = _data(valor)
+        if cotacao.validade is None:
+            anotar(ERRO, linha, "Não entendi a validade da proposta. Use dia/mês/ano.")
+
+    def numero_opcional(campo, nome, maximo=None):
+        linha, valor = valor_de(campo)
+        if not _texto(valor):
+            return None
+        e_texto = isinstance(valor, str)
+        numero, motivo = _numero(valor.replace("%", "") if e_texto else valor)
+        if not motivo and numero < 0:
+            motivo = "é um valor negativo"
+        # O Excel guarda "5%" como 0,05.
+        if not motivo and maximo and not e_texto and 0 < numero < 1:
+            numero = round(numero * 100, 4)
+            anotar(AVISO, linha, f"{nome} foi lido como {numero:g}%. Confira.")
+        if not motivo and maximo and numero > maximo:
+            motivo = f"passa de {maximo}%"
+        if motivo:
+            anotar(ERRO, linha, f"{nome} {motivo}.")
+            return None
+        return numero
+
+    cotacao.impostos_percentual = numero_opcional("impostos_percentual", "O imposto", 100) or 0
+    cotacao.desconto_percentual = numero_opcional("desconto_percentual", "O desconto", 99) or 0
+    cotacao.pedido_minimo = numero_opcional("pedido_minimo", "O pedido mínimo")
+    garantia = numero_opcional("garantia_meses", "A garantia")
+    cotacao.garantia_meses = None if garantia is None else int(garantia)
 
 
 # ---------------------------------------------------------------------------
@@ -351,6 +434,11 @@ def ler_cotacao(caminho: str | Path) -> Cotacao:
     cotacao = Cotacao(arquivo=caminho)
     _validar_itens(itens, cotacao)
     _validar_condicoes(condicoes, cotacao)
+
+    # Primeiro o desconto, depois os impostos sobre o valor já com desconto.
+    fator = (1 - cotacao.desconto_percentual / 100) * (1 + cotacao.impostos_percentual / 100)
+    for item in cotacao.itens:
+        item.fator = fator
     return cotacao
 
 

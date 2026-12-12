@@ -1,8 +1,9 @@
 """Exporta o mapa comparativo para Excel.
 
-O arquivo gerado tem quatro abas:
+O arquivo gerado tem cinco abas:
 - "Painel": onde comprar, ranking, pontos fortes e cuidados (veja painel.py).
 - "Item a item": cada produto, quem vende mais barato e quanto dá para economizar.
+- "Fornecedor x fornecedor": todos lado a lado e cada dupla frente a frente.
 - "Mapa": um produto por linha, um fornecedor ao lado do outro.
   Verde = menor preço, vermelho = não cotou, amarelo = confirmar se é o mesmo item.
 - "Alertas": o que vale conferir antes de decidir, e os problemas dos arquivos.
@@ -13,7 +14,7 @@ Uso:
     exportar_mapa(cotacoes, grupos, analise, "mapa.xlsx")
 
 Para testar com as cotações de exemplo:
-    python -m comparador.relatorio
+    python -m comparador.saida.relatorio
 """
 
 from pathlib import Path
@@ -24,12 +25,13 @@ from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from comparador.analise import Analise, analisar, precos_comparaveis
-from comparador.equivalencia import PENDENTE, Grupo, casar_itens
-from comparador.indicadores import Indicadores, calcular_indicadores
-from comparador.leitura import Cotacao, ler_cotacoes
-from comparador.painel import montar_painel
-from comparador.temas import TEMA_PADRAO, TEMAS, Tema
+from comparador.motor.analise import Analise, analisar, precos_comparaveis
+from comparador.motor.equivalencia import PENDENTE, Grupo, casar_itens
+from comparador.motor.indicadores import Indicadores, calcular_indicadores
+from comparador.motor.leitura import Cotacao, ler_cotacoes
+from comparador.saida.painel import montar_painel
+from comparador.saida.tabelas import Reais, Tabela, fornecedores_lado_a_lado, um_contra_um
+from comparador.saida.temas import TEMA_PADRAO, TEMAS, Tema
 
 FORMATO_REAIS = '"R$" #,##0.00'
 
@@ -138,7 +140,7 @@ def _linha_do_produto(aba, linha: int, grupo: Grupo, analise: Analise) -> None:
             aba,
             linha,
             coluna + 2,
-            item.preco_unitario,
+            item.preco_final,
             FORMATO_REAIS,
             # Amarelo tem prioridade: não adianta ser o menor se talvez nem
             # seja o mesmo produto. O negrito continua mostrando o menor.
@@ -146,7 +148,7 @@ def _linha_do_produto(aba, linha: int, grupo: Grupo, analise: Analise) -> None:
             negrito=e_o_menor,
         )
         _escrever(
-            aba, linha, coluna + 3, item.quantidade * item.preco_unitario, FORMATO_REAIS, fundo
+            aba, linha, coluna + 3, item.quantidade * item.preco_final, FORMATO_REAIS, fundo
         )
 
         # Alerta deste fornecedor vira um comentário na célula do preço.
@@ -306,7 +308,36 @@ def _aba_alertas(aba, cotacoes: list[Cotacao], analise: Analise, tema: Tema) -> 
 
 
 # ---------------------------------------------------------------------------
-# 5. Função que o resto do programa usa
+# 5. Abas feitas a partir de tabelas prontas (veja tabelas.py)
+# ---------------------------------------------------------------------------
+
+
+def aba_de_tabelas(aba, tabelas: list[Tabela], tema: Tema) -> None:
+    """Escreve uma ou mais tabelas, uma embaixo da outra."""
+    linha = 1
+    for tabela in tabelas:
+        aba.cell(linha, 1, tabela.titulo).font = Font(bold=True, size=13)
+        linha += 1
+        for coluna, texto in enumerate(tabela.colunas, start=1):
+            _titulo(aba, linha, coluna, texto, tema)
+        linha += 1
+        for valores in tabela.linhas:
+            for coluna, valor in enumerate(valores, start=1):
+                formato = FORMATO_REAIS if isinstance(valor, Reais) else None
+                _escrever(aba, linha, coluna, valor, formato)
+            linha += 1
+        if tabela.nota:
+            aba.cell(linha, 1, tabela.nota).font = Font(italic=True, color="5F5E5A")
+            linha += 1
+        linha += 1
+
+    colunas = max(len(t.colunas) for t in tabelas)
+    _larguras(aba, [44] + [22] * (colunas - 1))
+    _para_imprimir(aba)
+
+
+# ---------------------------------------------------------------------------
+# 6. Função que o resto do programa usa
 # ---------------------------------------------------------------------------
 
 
@@ -334,23 +365,33 @@ def exportar_mapa(
     indicadores = calcular_indicadores(cotacoes, grupos, analise)
     montar_painel(planilha.active, grupos, analise, indicadores, cores)
     _aba_itens(planilha.create_sheet("Item a item"), analise, indicadores, cores)
+    aba_de_tabelas(
+        planilha.create_sheet("Fornecedor x fornecedor"),
+        [fornecedores_lado_a_lado(cotacoes, analise, indicadores), um_contra_um(grupos, analise)],
+        cores,
+    )
     _aba_mapa(planilha.create_sheet("Mapa"), cotacoes, grupos, analise, cores)
     _aba_alertas(planilha.create_sheet("Alertas"), cotacoes, analise, cores)
 
-    try:
-        planilha.save(destino)
-    except PermissionError as erro:
-        raise ErroDeExportacao(
-            f"Não consegui salvar '{destino.name}'. Se ele estiver aberto no Excel, "
-            "feche e tente de novo."
-        ) from erro
-    except OSError as erro:
-        raise ErroDeExportacao(f"Não consegui salvar '{destino.name}': {erro}") from erro
+    salvar_com_aviso(destino, planilha.save)
     return destino
 
 
+def salvar_com_aviso(destino: Path, salvar) -> None:
+    """Chama salvar(destino) e troca erros técnicos por uma frase clara."""
+    try:
+        salvar(destino)
+    except PermissionError as erro:
+        raise ErroDeExportacao(
+            f"Não consegui salvar '{destino.name}'. Se ele estiver aberto no Excel "
+            "ou no leitor de PDF, feche e tente de novo."
+        ) from erro
+    except OSError as erro:
+        raise ErroDeExportacao(f"Não consegui salvar '{destino.name}': {erro}") from erro
+
+
 if __name__ == "__main__":
-    exemplos = Path(__file__).parent.parent / "dados_exemplo"
+    exemplos = Path(__file__).parents[2] / "dados_exemplo"
     lista = ler_cotacoes(sorted(exemplos.glob("cotacao_*.xlsx")))
     grupos = casar_itens(lista)
     analise = analisar(lista, grupos)

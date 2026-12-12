@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from comparador.leitura import ler_cotacao
-from comparador.normalizacao import normalizar_descricao
+from comparador.motor.leitura import ler_cotacao
+from comparador.motor.normalizacao import normalizar_descricao
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 

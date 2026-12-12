@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from itertools import combinations
 
-from comparador.analise import (
+from comparador.motor.analise import (
     PRECO,
     QUANTIDADE,
     UNIDADE,
@@ -22,8 +22,8 @@ from comparador.analise import (
     reais,
     referencia,
 )
-from comparador.equivalencia import PENDENTE, Grupo
-from comparador.leitura import Cotacao
+from comparador.motor.equivalencia import PENDENTE, Grupo
+from comparador.motor.leitura import Cotacao
 
 # Quanto vale cada critério na nota. A soma é 100.
 # O frete não aparece aqui porque já está somado no preço.
@@ -167,6 +167,17 @@ def calcular_notas(cotacoes: list[Cotacao], analise: Analise) -> list[Nota]:
 
 
 def _ressalva(notas: list[Nota], analise: Analise) -> str:
+    """O que a pessoa precisa saber antes de seguir a sugestão."""
+    frases = []
+    if notas and notas[0].cotacao in analise.vencidas:
+        frases.append("A proposta sugerida está vencida: peça uma nova antes de fechar.")
+    preco = _ressalva_de_preco(notas, analise)
+    if preco:
+        frases.append(preco)
+    return " ".join(frases)
+
+
+def _ressalva_de_preco(notas: list[Nota], analise: Analise) -> str:
     if not notas or notas[0].cotacao in analise.mais_barata:
         return ""
     sugerido = analise.fornecedores[notas[0].cotacao]
@@ -186,28 +197,38 @@ def _ressalva(notas: list[Nota], analise: Analise) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _comprar_de(escolhidos: tuple, grupos: list[Grupo], analise: Analise) -> Compra | None:
+def _comprar_de(
+    escolhidos: tuple, grupos: list[Grupo], analise: Analise, minimos: dict[int, float]
+) -> Compra | None:
     """Quanto custa comprar tudo usando só os fornecedores escolhidos.
 
     Cada produto vai para o mais barato entre eles. Devolve None se faltar
-    algum produto, ou se algum dos escolhidos ficar sem nada para vender.
+    algum produto, se algum dos escolhidos ficar sem nada para vender, ou se a
+    compra não alcançar o pedido mínimo de algum deles.
     """
     produtos = {i: [] for i in escolhidos}
+    gasto = dict.fromkeys(escolhidos, 0)
     total = 0
     for grupo in grupos:
         precos = {i: p for i, p in precos_comparaveis(grupo).items() if i in escolhidos}
         if not precos:
             return None
         melhor = min(precos, key=precos.get)
-        total += precos[melhor] * referencia(grupo)[1]
+        valor = precos[melhor] * referencia(grupo)[1]
+        total += valor
+        gasto[melhor] += valor
         produtos[melhor].append(grupo.descricao)
     if not all(produtos.values()):
+        return None
+    if any(gasto[i] < minimos.get(i, 0) for i in escolhidos):
         return None
     total += sum(analise.fornecedores[i].frete or 0 for i in escolhidos)
     return Compra(total, produtos)
 
 
-def planejar_compra(grupos: list[Grupo], analise: Analise) -> PlanoDeCompra:
+def planejar_compra(
+    grupos: list[Grupo], analise: Analise, minimos: dict[int, float] | None = None
+) -> PlanoDeCompra:
     """Testa todas as combinações de fornecedores (com 5, são só 31).
 
     Assim o frete entra na conta: às vezes um item é mais barato em outro
@@ -217,7 +238,7 @@ def planejar_compra(grupos: list[Grupo], analise: Analise) -> PlanoDeCompra:
     opcoes = []
     for tamanho in range(1, len(posicoes) + 1):
         for escolhidos in combinations(posicoes, tamanho):
-            compra = _comprar_de(escolhidos, grupos, analise)
+            compra = _comprar_de(escolhidos, grupos, analise, minimos or {})
             if compra:
                 opcoes.append(compra)
 
@@ -287,6 +308,7 @@ def avaliar_fornecedores(
             if len(precos) > 1 and precos.get(i) == min(precos.values()):
                 vitorias += 1
         dias = dias_para_pagar(cotacao.condicao_pagamento)
+        garantias = [c.garantia_meses or 0 for c in cotacoes]
 
         fortes = []
         if i in analise.mais_barata:
@@ -301,8 +323,16 @@ def avaliar_fornecedores(
             fortes.append("Frete grátis")
         if dias:
             fortes.append(f"Dá prazo para pagar ({cotacao.condicao_pagamento})")
+        if cotacao.garantia_meses and garantias[i] == max(garantias) > min(garantias):
+            fortes.append(f"Maior garantia ({cotacao.garantia_meses} meses)")
+        if cotacao.desconto_percentual:
+            fortes.append(f"Desconto de {cotacao.desconto_percentual:g}% (já no preço)")
 
-        cuidados = []
+        cuidados = [frase for posicao, frase in analise.avisos_condicoes if posicao == i]
+        if cotacao.impostos_percentual:
+            cuidados.append(
+                f"Impostos por fora: {cotacao.impostos_percentual:g}% (já somados no preço)"
+            )
         if resumo.faltando:
             cuidados.append("Não cotou: " + ", ".join(resumo.faltando))
         if i in analise.mais_cara and i not in analise.mais_barata:
@@ -326,6 +356,123 @@ def avaliar_fornecedores(
     return avaliacoes
 
 
+def destaques(analise: Analise, indicadores: Indicadores) -> list[tuple[str, str, str]]:
+    """Quatro respostas rápidas: (pergunta, resposta, detalhe)."""
+    fornecedores = analise.fornecedores
+
+    def quem(posicoes):
+        return " e ".join(nome_curto(fornecedores[i].fornecedor) for i in posicoes) or "—"
+
+    barata = analise.mais_barata
+    rapida = analise.entrega_mais_rapida
+    completa = analise.mais_completa
+    economia = indicadores.plano.economia
+    total_de_itens = len(indicadores.produtos)
+
+    return [
+        (
+            "MENOR PREÇO",
+            quem(barata),
+            reais(fornecedores[barata[0]].total_para_comparar) if barata else "",
+        ),
+        (
+            "ENTREGA MAIS RÁPIDA",
+            quem(rapida),
+            f"{fornecedores[rapida[0]].prazo_entrega_dias} dias" if rapida else "",
+        ),
+        (
+            "MAIS COMPLETA",
+            quem(completa),
+            f"{total_de_itens - len(fornecedores[completa[0]].faltando)} de "
+            f"{total_de_itens} produtos" if completa else "",
+        ),
+        (
+            "DIVIDINDO A COMPRA",
+            reais(economia) if economia > 0 else "—",
+            "de economia" if economia > 0 else "veja abaixo",
+        ),
+    ]
+
+
+def o_que_conferir(grupos: list[Grupo], analise: Analise) -> list[str]:
+    """Avisos para olhar antes de fechar a compra."""
+    avisos = [
+        f"!  {nome_curto(analise.fornecedores[i].fornecedor)}: {frase}."
+        for i, frase in analise.avisos_condicoes
+    ]
+    avisos += [
+        f"!  {nome_curto(analise.fornecedores[a.cotacao].fornecedor)} — {a.produto}: {a.mensagem}"
+        for a in analise.alertas
+    ]
+    for grupo in grupos:
+        if grupo.situacao == PENDENTE:
+            escritas = "  /  ".join(dict.fromkeys(item.descricao for item in grupo.itens.values()))
+            avisos.append(f"?  É o mesmo produto?  {escritas}")
+    return avisos
+
+
+def condicoes_comerciais(cotacao: Cotacao) -> list[tuple[str, str]]:
+    """As condições de um fornecedor, prontas para mostrar: (nome, valor)."""
+    sem = "Não informado"
+    frete = {"CIF": "CIF (fornecedor entrega)", "FOB": "FOB (você paga o frete)"}
+    impostos = cotacao.impostos_percentual
+    desconto = cotacao.desconto_percentual
+    return [
+        ("Validade da proposta",
+         cotacao.validade.strftime("%d/%m/%Y") if cotacao.validade else sem),
+        ("Tipo de frete", frete.get(cotacao.tipo_frete, sem)),
+        ("Impostos por fora", f"{impostos:g}%" if impostos else "Nenhum informado"),
+        ("Desconto", f"{desconto:g}%" if desconto else "Nenhum informado"),
+        ("Pedido mínimo",
+         reais(cotacao.pedido_minimo) if cotacao.pedido_minimo is not None else sem),
+        ("Garantia",
+         f"{cotacao.garantia_meses} meses" if cotacao.garantia_meses is not None else sem),
+    ]
+
+
+@dataclass
+class Confronto:
+    """Dois fornecedores frente a frente, só nos produtos que os dois cotaram."""
+
+    a: int
+    b: int
+    produtos_em_comum: int
+    total_a: float  # esses produtos + frete
+    total_b: float
+    vitorias_a: int  # em quantos produtos A é mais barato
+    vitorias_b: int
+
+    @property
+    def mais_barato(self) -> int | None:
+        """Quem sai mais em conta. None = empate ou nada em comum."""
+        if not self.produtos_em_comum or round(self.total_a, 2) == round(self.total_b, 2):
+            return None
+        return self.a if self.total_a < self.total_b else self.b
+
+    @property
+    def diferenca(self) -> float:
+        return abs(self.total_a - self.total_b)
+
+
+def confrontar(a: int, b: int, grupos: list[Grupo], analise: Analise) -> Confronto:
+    em_comum = vitorias_a = vitorias_b = 0
+    total_a = total_b = 0
+    for grupo in grupos:
+        precos = precos_comparaveis(grupo)
+        if a not in precos or b not in precos:
+            continue
+        quantidade = referencia(grupo)[1]
+        em_comum += 1
+        total_a += precos[a] * quantidade
+        total_b += precos[b] * quantidade
+        vitorias_a += precos[a] < precos[b]
+        vitorias_b += precos[b] < precos[a]
+    if em_comum:
+        total_a += analise.fornecedores[a].frete or 0
+        total_b += analise.fornecedores[b].frete or 0
+    return Confronto(a, b, em_comum, total_a, total_b, vitorias_a, vitorias_b)
+
+
 def calcular_indicadores(
     cotacoes: list[Cotacao], grupos: list[Grupo], analise: Analise
 ) -> Indicadores:
@@ -333,7 +480,9 @@ def calcular_indicadores(
     notas = calcular_notas(cotacoes, analise)
     return Indicadores(
         notas=notas,
-        plano=planejar_compra(grupos, analise),
+        plano=planejar_compra(
+            grupos, analise, {i: c.pedido_minimo or 0 for i, c in enumerate(cotacoes)}
+        ),
         produtos=comparar_produtos(grupos, analise),
         avaliacoes=avaliar_fornecedores(cotacoes, grupos, analise),
         ressalva=_ressalva(notas, analise),

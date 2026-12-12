@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from comparador.analise import analisar
-from comparador.equivalencia import CASADO, Grupo, casar_itens
-from comparador.indicadores import calcular_indicadores, dias_para_pagar
-from comparador.leitura import Cotacao, Item, ler_cotacoes
+from comparador.motor.analise import analisar
+from comparador.motor.equivalencia import CASADO, Grupo, casar_itens
+from comparador.motor.indicadores import calcular_indicadores, dias_para_pagar
+from comparador.motor.leitura import Cotacao, Item, ler_cotacoes
 
 PASTA_EXEMPLOS = Path(__file__).parent.parent / "dados_exemplo"
 ALFA, BETA, GAMA = 0, 1, 2

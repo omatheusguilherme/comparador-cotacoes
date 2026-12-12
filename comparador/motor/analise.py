@@ -21,11 +21,12 @@ Uso:
 """
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from statistics import median
 
-from comparador.equivalencia import PENDENTE, Grupo
-from comparador.leitura import Cotacao, Item
+from comparador.motor.equivalencia import PENDENTE, Grupo
+from comparador.motor.leitura import Cotacao, Item
 
 # Um preço é "fora do padrão" se for 3 vezes maior ou menor que o normal.
 LIMITE_PRECO = 3
@@ -98,10 +99,40 @@ class Analise:
     entrega_mais_rapida: list[int]
     mais_completa: list[int]  # quem cotou mais itens
     alertas: list[Alerta]
+    # Avisos sobre as condições: (posição da cotação, frase).
+    avisos_condicoes: list[tuple[int, str]] = field(default_factory=list)
+    vencidas: list[int] = field(default_factory=list)  # propostas fora da validade
+
+
+# Avisa quando faltam poucos dias para o preço deixar de valer.
+DIAS_PARA_VENCER = 3
+
+
+def _avisos_das_condicoes(
+    cotacoes: list[Cotacao], resumos: list, hoje: date
+) -> tuple[list[tuple[int, str]], list[int]]:
+    avisos, vencidas = [], []
+    for i, (cotacao, resumo) in enumerate(zip(cotacoes, resumos)):
+        if cotacao.validade:
+            quando = cotacao.validade.strftime("%d/%m/%Y")
+            if cotacao.validade < hoje:
+                vencidas.append(i)
+                avisos.append((i, f"Proposta vencida em {quando}"))
+            elif (cotacao.validade - hoje).days <= DIAS_PARA_VENCER:
+                avisos.append((i, f"Proposta vence em {quando}"))
+        if cotacao.tipo_frete == "FOB" and not cotacao.frete:
+            avisos.append((i, "Frete FOB sem valor: você paga o frete, e ele não está na conta"))
+        if cotacao.pedido_minimo and resumo.total < cotacao.pedido_minimo:
+            avisos.append((
+                i,
+                f"O que cotou ({reais(resumo.total)}) não alcança o pedido mínimo "
+                f"de {reais(cotacao.pedido_minimo)}",
+            ))
+    return avisos, vencidas
 
 
 def _total_do_item(item: Item) -> float:
-    return item.quantidade * item.preco_unitario
+    return item.quantidade * item.preco_final
 
 
 def _unidade(item: Item) -> str:
@@ -156,7 +187,7 @@ def precos_comparaveis(grupo: Grupo) -> dict[int, float]:
     """
     unidade, _ = referencia(grupo)
     return {
-        posicao: item.preco_unitario
+        posicao: item.preco_final
         for posicao, item in grupo.itens.items()
         if _unidade(item) == unidade
     }
@@ -223,8 +254,11 @@ def _resumir(
     )
 
 
-def analisar(cotacoes: list[Cotacao], grupos: list[Grupo]) -> Analise:
-    """Faz a análise completa. `grupos` é o que casar_itens(cotacoes) devolveu."""
+def analisar(cotacoes: list[Cotacao], grupos: list[Grupo], hoje: date | None = None) -> Analise:
+    """Faz a análise completa. `grupos` é o que casar_itens(cotacoes) devolveu.
+
+    `hoje` serve para conferir a validade das propostas (os testes usam uma data fixa).
+    """
     em_comum = [grupo for grupo in grupos if len(grupo.itens) == len(cotacoes)]
     resumos = [_resumir(i, cotacao, grupos, em_comum) for i, cotacao in enumerate(cotacoes)]
 
@@ -252,6 +286,9 @@ def analisar(cotacoes: list[Cotacao], grupos: list[Grupo]) -> Analise:
         alertas += _alertas_de_unidade_e_quantidade(grupo)
         alertas += _alertas_de_preco(grupo)
 
+    avisos, vencidas = _avisos_das_condicoes(cotacoes, resumos, hoje or date.today())
+
     return Analise(
-        resumos, em_comum, mais_barata, mais_cara, entrega_mais_rapida, mais_completa, alertas
+        resumos, em_comum, mais_barata, mais_cara, entrega_mais_rapida, mais_completa, alertas,
+        avisos, vencidas,
     )
