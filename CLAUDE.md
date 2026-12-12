@@ -1,6 +1,6 @@
 # Comparador Inteligente de Cotações
 
-Programa desktop em Python que compara até 5 cotações de fornecedores, lado a lado. A especificação completa está em `especificacao-comparador.md`: leia antes de mudar o escopo.
+Programa desktop em Python que compara até 5 cotações de fornecedores, lado a lado. A especificação completa está em `docs/especificacao.md`: leia antes de mudar o escopo.
 
 ## Sobre o usuário
 - Estudante de Engenharia Civil com experiência em orçamentos e cotações. Está começando em programação.

@@ -14,14 +14,12 @@ O motor de análise fica separado da interface:
 
 ```
 comparador/
-  leitura.py        # lê Excel/CSV e valida os dados
-  normalizacao.py   # abreviações, unidades e extração de medidas
-  equivalencia.py   # casa os itens entre fornecedores (regras + fuzzy + dicionário aprendido)
-  analise.py        # totais, cobertura, ranking e custo-benefício
-  relatorio.py      # exporta o mapa comparativo para Excel
-  app.py            # interface desktop (PySide6)
-tests/              # Pytest
-dados_exemplo/      # cotações fictícias para demonstração
+  app.py              # abre o programa
+  motor/              # leitura, normalizacao, equivalencia, analise, indicadores
+  saida/              # tabelas, relatorio, painel (Excel), exportar, modelo, temas
+  interface/          # telas em PySide6, estilo e dados do usuário
+tests/                # Pytest
+dados_exemplo/        # cotações fictícias para demonstração
 ```
 
 Com essa separação dá para trocar a interface sem reescrever a lógica, e cada parte pode ser testada sozinha.
@@ -81,11 +79,12 @@ Com essa separação dá para trocar a interface sem reescrever a lógica, e cad
 ## Ambiente (10/12/2026)
 - Python e Git ainda não estão instalados.
 
-## Visual escolhido: verde, futurista e acessível (11/12/2026)
+## Visual da tela: claro corporativo (11/12/2026)
 
 **Ideia:** a resposta primeiro, os detalhes depois. Qualquer pessoa precisa entender sem treinamento.
-- Fundo escuro `#071A15`, blocos `#0F2E25`, destaque verde neon `#3DF5B0`, cuidados em amarelo `#FFD166`.
-- Cabeçalhos de tabela `#04342C`.
+- Substitui o visual escuro com verde neon, que ficou forte demais. A planilha Excel ainda usa o visual antigo.
+- Fundo `#F3F5F7`, blocos brancos, destaque verde escuro `#1B6B50`, cuidados em amarelo escuro `#8A5A00`.
+- Cabeçalhos de tabela `#14543F`.
 - Frases simples e símbolos (✔ ! ?) junto das cores, para quem não distingue bem as cores.
 - Muita informação, organizada em partes: sugestão, destaques, ranking, pontos fortes e cuidados, compra dividida, o que conferir e como a nota é calculada.
 
@@ -97,3 +96,15 @@ Com essa separação dá para trocar a interface sem reescrever a lógica, e cad
 3. **Exportar:** formato Excel, PDF ou CSV; botões "Baixar" e "Enviar para <e-mail>".
 
 **Envio por e-mail:** o programa abre um e-mail pronto no Outlook do computador, com o arquivo anexado, e a pessoa clica em enviar. O programa nunca pede senha. Sem Outlook, a pessoa baixa o arquivo e anexa.
+
+**Pedidos acrescentados na etapa 7 (11/12/2026)**
+- Aba "Fornecedor x fornecedor": escolher dois e ver quem sai mais em conta, produto por produto.
+- Exportar escolhe o conteúdo (completo, item por item ou fornecedor x fornecedor) e o formato.
+- Nome e e-mail são pedidos uma vez só; o botão "Meus dados" permite mudar.
+- Botão "Ajuda": passo a passo e "Fale comigo" com o e-mail de contato do autor.
+
+**Campos opcionais (11/12/2026):** validade da proposta, tipo de frete (CIF/FOB), impostos por fora (%), desconto (%), pedido mínimo, garantia e marca.
+- Desconto e impostos entram no preço usado nas comparações.
+- Proposta vencida, frete FOB sem valor e pedido mínimo não alcançado geram aviso.
+- A divisão da compra respeita o pedido mínimo.
+- Garantia e marca são informativas: não mudam a nota.
